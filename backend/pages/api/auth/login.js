@@ -1,0 +1,24 @@
+const bcrypt = require('bcryptjs');
+const prisma = require('../../../lib/prisma');
+const { signToken } = require('../../../lib/auth');
+const cors = require('../../../lib/cors');
+
+export default async function handler(req, res) {
+  if (cors(req, res)) return;
+  if (req.method !== 'POST') return res.status(405).end();
+
+  const { email, password } = req.body;
+  if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user) return res.status(401).json({ error: 'Invalid credentials' });
+
+  const valid = await bcrypt.compare(password, user.password);
+  if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
+
+  if (!user.isVerified)
+    return res.status(403).json({ error: 'Please verify your email before logging in' });
+
+  const token = signToken({ id: user.id, email: user.email, role: user.role, name: user.name });
+  res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+}
